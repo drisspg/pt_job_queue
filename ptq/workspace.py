@@ -9,6 +9,7 @@ from rich.console import Console
 from ptq.application.venv_service import (
     PYTORCH_TEST_REQUIREMENTS,
     install_transformer_nuggets,
+    python_probe,
     torch_lacks_cuda_on_gpu_host,
 )
 from ptq.infrastructure.backends import Backend
@@ -232,7 +233,10 @@ def build_pytorch(
 
     console.print("Running smoke test...")
     smoke = backend.run(
-        f'cd /tmp && {workspace}/.venv/bin/python -c "import torch; print(torch.__version__, torch.cuda.is_available())"',
+        python_probe(
+            f"{workspace}/.venv/bin/python",
+            "import torch; print(torch.__version__, torch.cuda.is_available())",
+        ),
     )
     console.print(f"[green]Smoke test: {smoke.stdout.strip()}[/green]")
     # Every job clones this seed, so a CPU-only build must not pass silently.

@@ -31,6 +31,15 @@ def _timed(label: str, progress: ProgressCallback):
     progress(f"  {label}: {time.monotonic() - t0:.1f}s")
 
 
+def python_probe(python: str, code: str) -> str:
+    """Return a shell command that runs ``code`` without the cwd on sys.path.
+
+    ``-P`` keeps stray files in the working directory, such as a
+    ``/tmp/types.py``, from shadowing stdlib modules or torch.
+    """
+    return f"{python} -P -c {shlex.quote(code)}"
+
+
 def _chain_result(
     result: CompletedProcess[str],
     next_step: Callable[[], CompletedProcess[str]],
@@ -49,7 +58,7 @@ def install_transformer_nuggets(
 ) -> bool:
     """Install transformer_nuggets only after the target venv can import torch."""
     torch_check = backend.run(
-        f"cd /tmp && {python_executable} -c 'import torch' 2>/dev/null",
+        f"{python_probe(python_executable, 'import torch')} 2>/dev/null",
         check=False,
     )
     if torch_check.returncode != 0:
@@ -179,7 +188,7 @@ def _try_clone_base_venv(
 
     with _timed("base torch check", progress):
         has_torch = backend.run(
-            f"cd /tmp && {base_venv}/bin/python -c 'import torch' 2>/dev/null",
+            f"{python_probe(f'{base_venv}/bin/python', 'import torch')} 2>/dev/null",
             check=False,
         ).returncode
     if has_torch != 0:
@@ -188,7 +197,11 @@ def _try_clone_base_venv(
 
     with _timed("base torch/source match", progress):
         base_torch_git = _last_line(
-            f"cd /tmp && {base_venv}/bin/python -c 'import torch; print(torch.version.git_version or \"\")' 2>/dev/null"
+            python_probe(
+                f"{base_venv}/bin/python",
+                'import torch; print(torch.version.git_version or "")',
+            )
+            + " 2>/dev/null"
         )
         base_source_git = _last_line(f"cd {old_src} && git rev-parse HEAD")
     if not base_torch_git or base_torch_git != base_source_git:
@@ -310,8 +323,10 @@ def _try_clone_base_venv(
     progress("Verifying torch import...")
     with _timed("smoke test", progress):
         smoke = backend.run(
-            f"cd /tmp && {job_python} -c "
-            f"'import torch; print(torch.__file__, torch.__version__, torch.cuda.is_available())'",
+            python_probe(
+                job_python,
+                "import torch; print(torch.__file__, torch.__version__, torch.cuda.is_available())",
+            ),
             check=False,
         )
     if smoke.returncode != 0 or new_src not in smoke.stdout:
@@ -354,8 +369,10 @@ def torch_lacks_cuda_on_gpu_host(
     if backend.run("nvidia-smi -L", check=False).returncode != 0:
         return False
     probe = backend.run(
-        f"cd /tmp && {python} -c "
-        '"import torch, sys; sys.exit(0 if torch.version.cuda or torch.version.hip else 3)"',
+        python_probe(
+            python,
+            "import torch, sys; sys.exit(0 if torch.version.cuda or torch.version.hip else 3)",
+        ),
         check=False,
     )
     return probe.returncode == 3

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import MagicMock
 
@@ -8,7 +11,21 @@ from ptq.application.venv_service import (
     TRANSFORMER_NUGGETS_REQUIREMENT,
     _try_clone_base_venv,
     install_transformer_nuggets,
+    python_probe,
 )
+
+
+def test_python_probe_ignores_modules_in_cwd(tmp_path: Path) -> None:
+    (tmp_path / "types.py").write_text("raise ImportError('shadowed stdlib')\n")
+    result = subprocess.run(
+        python_probe(sys.executable, "import enum, types; print(types.__file__)"),
+        shell=True,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert str(tmp_path) not in result.stdout
 
 
 def _cp(returncode: int = 0, stdout: str = "") -> CompletedProcess[str]:
