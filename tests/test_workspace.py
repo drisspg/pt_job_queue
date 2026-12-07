@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from unittest.mock import MagicMock
 
 import pytest
@@ -8,7 +9,8 @@ from ptq.application.venv_service import (
     PYTORCH_TEST_REQUIREMENTS,
     TRANSFORMER_NUGGETS_REQUIREMENT,
 )
-from ptq.workspace import build_pytorch, setup_workspace
+from ptq.infrastructure.backends import LocalBackend
+from ptq.workspace import _ensure_ccache_config, build_pytorch, setup_workspace
 
 
 def _setup_backend(
@@ -115,3 +117,22 @@ class TestSetupWorkspace:
             and "--reinstall-package transformer_nuggets" in cmd
             for cmd in cmds
         )
+
+
+@pytest.mark.skipif(shutil.which("ccache") is None, reason="ccache not installed")
+class TestCcacheConfig:
+    def test_config_applies_when_ccache_dir_is_exported(self, tmp_path, monkeypatch):
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("CCACHE_DIR", str(tmp_path / "cache"))
+        monkeypatch.delenv("CCACHE_CONFIGPATH", raising=False)
+        monkeypatch.delenv("CCACHE_BASEDIR", raising=False)
+        monkeypatch.delenv("CCACHE_NOHASHDIR", raising=False)
+        monkeypatch.delenv("CCACHE_HASHDIR", raising=False)
+        backend = LocalBackend(workspace=str(tmp_path / "ws"))
+
+        _ensure_ccache_config(backend)
+
+        effective = backend.run("ccache --get-config base_dir; ccache --get-config hash_dir")
+        assert effective.stdout.split() == [str(home), "false"]

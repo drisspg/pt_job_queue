@@ -279,27 +279,23 @@ def deploy_scripts(backend: Backend) -> None:
         )
 
 
-_CCACHE_CONF = """\
-max_size = 25G
-base_dir = {home}
-"""
-
-
 def _ensure_ccache_config(backend: Backend) -> None:
+    """Make ccache hits portable across job worktrees under $HOME.
+
+    `ccache --set-config` writes the file ccache actually reads, which is
+    $CCACHE_DIR/ccache.conf when CCACHE_DIR is exported rather than
+    ~/.config/ccache/ccache.conf.
+    """
     result = backend.run("which ccache", check=False)
     if result.returncode != 0:
         console.print("[yellow]ccache not found, skipping config.[/yellow]")
         return
 
-    conf_dir = "~/.config/ccache"
-    conf_file = f"{conf_dir}/ccache.conf"
-    existing = backend.run(f"cat {conf_file}", check=False)
-    if existing.returncode == 0 and "base_dir" in existing.stdout:
-        console.print("ccache config already has base_dir, skipping.")
-        return
-
     home = backend.run("echo $HOME", check=False).stdout.strip()
-    conf = _CCACHE_CONF.format(home=home)
-    backend.run(f"mkdir -p {conf_dir}")
-    backend.run(f"cat > {conf_file} << 'CCACHE_EOF'\n{conf}CCACHE_EOF")
-    console.print(f"Configured ccache with base_dir={home}")
+    wanted = {"base_dir": home, "hash_dir": "false"}
+    for key, value in wanted.items():
+        current = backend.run(f"ccache --get-config {key}", check=False)
+        if current.stdout.strip() == value:
+            continue
+        backend.run(f"ccache --set-config {key}={shlex.quote(value)}")
+        console.print(f"Configured ccache {key}={value}")
